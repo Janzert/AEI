@@ -428,6 +428,55 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(list(self.ctl.games), ["1"])
 
 
+class RunDirTest(unittest.TestCase):
+    """count_run_dir: games other programs play for the bot share max_games."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        text = CONFIG.replace("[global]", f"[global]\nrun_dir = {self.dir.name}")
+        self.config_text = text.replace(
+            "max_games = 2", "max_games = 1\ncount_run_dir = yes"
+        )
+
+    def controller(self, text):
+        ctl = Controller(make_config(text), "bot.cfg", None, "bot_A", "pw")
+        ctl.lobby = mock.Mock(spec=Lobby)
+        return ctl
+
+    def run_file(self, name, pid):
+        with open(os.path.join(self.dir.name, name), "w") as f:
+            f.write(f"{pid}\n")
+
+    def test_another_programs_game_takes_the_slot(self):
+        ctl = self.controller(self.config_text)
+        self.assertTrue(ctl.slots_free())
+        self.run_file("challenge.bot", os.getpid())
+        self.assertFalse(ctl.slots_free())
+        with self.assertLogs("invites", "INFO"):
+            ctl.answer({"invitedmegames": [invitation("100")]})
+        self.assertIn("try again later", ctl.lobby.decline.call_args[0][2])
+
+    def test_own_game_counts_once(self):
+        two = self.config_text.replace("max_games = 1", "max_games = 2")
+        ctl = self.controller(two)
+        ctl.games["5"] = FakeProc()
+        self.run_file("5b.bot", os.getpid())
+        self.assertEqual(ctl.busy(), 1)
+
+    def test_dead_run_files_and_off_by_default(self):
+        self.run_file("old.bot", 999999999)
+        self.assertEqual(self.controller(self.config_text).busy(), 0)
+        self.run_file("challenge.bot", os.getpid())
+        off = self.config_text.replace("count_run_dir = yes", "")
+        self.assertEqual(self.controller(off).busy(), 0)
+
+    def test_bad_setting(self):
+        with self.assertRaises(ValueError):
+            bad = self.config_text.replace("= yes", "= maybe")
+            self.controller(bad)
+
+
 def online_state(inviteme):
     return {"online": [{"username": "bot_A", "inviteme": inviteme}]}
 

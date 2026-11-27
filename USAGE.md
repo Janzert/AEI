@@ -226,6 +226,13 @@ time, and each game is played by running `gameroom play <game number>
 at least `max_games`). Other invitations are declined with a reason the
 inviter sees.
 
+With `count_run_dir = yes`, every game with a live run file in
+`[global]`'s `run_dir` counts toward `max_games`, not just the
+controller's own. Another program that plays for the same engine (from
+another account, say) shares the limit by writing a run file there: a
+file ending in `.bot` that holds its process id, counted while that
+process lives.
+
 While all `max_games` games are being played the controller turns off the
 account's "invite me" setting, so the lobby stops offering to invite it,
 and turns it back on when a game ends. On exit it leaves the setting as it

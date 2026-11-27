@@ -38,6 +38,9 @@ history.
   rest with a reason, and plays each accepted game with `gameroom`. It
   turns the account's invitation setting off while all its game slots are
   taken and on when one frees up, and leaves it as it found it on exit.
+- invite_controller: `count_run_dir` in `[invites]` counts every game
+  with a live run file in `run_dir` toward `max_games`, so other programs
+  playing for the same engine can share its limit.
 
 ### Changed
 

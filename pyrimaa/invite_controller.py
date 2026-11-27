@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, build_opener
 from urllib.request import Request as URLRequest
 
+from pyrimaa.gameroom import how_many_bots
 from pyrimaa.util import TimeControl, _parse_timefield
 
 log = logging.getLogger("invites")
@@ -319,6 +320,10 @@ class Policy:
                 f"invites: rated must be rated, unrated or both, not {self.rated!r}"
             )
         self.max_games = int(get("max_games", "1"))
+        count = get("count_run_dir", "no").strip().lower()
+        if count not in ("yes", "no", "true", "false", "on", "off", "1", "0"):
+            raise ValueError(f"invites: count_run_dir must be yes or no, not {count!r}")
+        self.count_run_dir = count in ("yes", "true", "on", "1")
         self.poll_interval = max(20, min(30, int(get("poll_interval", "25"))))
 
     def refusal(self, invitation):
@@ -348,6 +353,7 @@ class Controller:
             config, bot_section or config.get("global", "default_engine")
         )
         self.lobby = Lobby(config.get("global", "gameroom_url"))
+        self.run_dir = config.get("global", "run_dir", fallback="")
         self.games = {}  # gid -> Popen
         self.handled = set()  # (inviter id, createdts)
         self.accepted = {}  # createdts -> (inviter username, time accepted)
@@ -406,10 +412,7 @@ class Controller:
             tc = inv.get("timecontrol", "")
             rated = "rated" if str(inv.get("rated", "0")) == "1" else "unrated"
             reason = self.policy.refusal(inv)
-            if (
-                reason is None
-                and len(self.games) + len(self.accepted) >= self.policy.max_games
-            ):
+            if reason is None and self.busy() >= self.policy.max_games:
                 reason = "I'm playing all the games I can; please try again later."
             if reason:
                 log.info(
@@ -421,8 +424,24 @@ class Controller:
             self.lobby.accept(inviter_id, created)
             self.accepted[created] = (inviter, time.time())
 
+    def running_elsewhere(self):
+        """Games with a live run file in run_dir (count_run_dir): this
+        controller's own, and any other program's that shares the
+        directory to share the bot's game limit."""
+        if not self.policy.count_run_dir or not self.run_dir:
+            return 0
+        try:
+            return how_many_bots(self.run_dir)
+        except OSError:
+            return 0
+
+    def busy(self):
+        """Game slots taken: games playing (this controller's, or with
+        count_run_dir every live run file's), plus accepted ones not started."""
+        return max(len(self.games), self.running_elsewhere()) + len(self.accepted)
+
     def slots_free(self):
-        return len(self.games) + len(self.accepted) < self.policy.max_games
+        return self.busy() < self.policy.max_games
 
     def update_invites(self, state):
         """Turns the invitation flag off while every game slot is taken and
