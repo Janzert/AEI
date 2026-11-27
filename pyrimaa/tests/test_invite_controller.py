@@ -457,6 +457,18 @@ class RunDirTest(unittest.TestCase):
             ctl.answer({"invitedmegames": [invitation("100")]})
         self.assertIn("try again later", ctl.lobby.decline.call_args[0][2])
 
+    def test_flag_off_while_another_program_plays(self):
+        ctl = self.controller(self.config_text)
+        self.run_file("challenge.bot", os.getpid())
+        with self.assertLogs("invites", "INFO"):
+            ctl.update_invites(online_state("1"))
+        ctl.lobby.set_invites.assert_called_once_with(False)
+        os.remove(os.path.join(self.dir.name, "challenge.bot"))
+        ctl.lobby.set_invites.reset_mock()
+        with self.assertLogs("invites", "INFO"):
+            ctl.update_invites(online_state(""))
+        ctl.lobby.set_invites.assert_called_once_with(True)
+
     def test_own_game_counts_once(self):
         two = self.config_text.replace("max_games = 1", "max_games = 2")
         ctl = self.controller(two)

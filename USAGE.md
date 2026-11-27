@@ -231,7 +231,8 @@ With `count_run_dir = yes`, every game with a live run file in
 controller's own. Another program that plays for the same engine (from
 another account, say) shares the limit by writing a run file there: a
 file ending in `.bot` that holds its process id, counted while that
-process lives.
+process lives. Those games also turn the "invite me" setting off, as
+below, while they fill every slot; the bot stays logged in and online.
 
 While all `max_games` games are being played the controller turns off the
 account's "invite me" setting, so the lobby stops offering to invite it,
