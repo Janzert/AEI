@@ -9,17 +9,28 @@ The scripts included for working with an AEI engine are:
 
 - `analyze` - A simple script that runs an engine and has it search a given position or move sequence.
 - `gameroom` - AEI controller that connects to the arimaa.com gameroom and plays a game.
+- `invite_controller` - Keeps a bot logged in to the arimaa.com gameroom lobby so players can invite it, and plays the invitations whose time control and rated setting it allows.
 - `postal_controller` - Keeps a bot making moves as needed in any postal games it is a participant in.
 - `pyrimaa_tests` - Test runner utility.
 - `roundrobin` - Plays engines against each other in a round robin tournament.
 - `simple_engine` - Very basic AEI engine, just plays random step moves.
 
-Basic examples of using the scripts can be found in the file `USAGE.md`.
+Basic examples of using the scripts can be found in the file `USAGE.md`, and
+`gameroom_example.cfg` shows the settings for `gameroom`, `postal_controller`
+and `invite_controller`.
 
 The pyrimaa package also includes modules implementing the controller side of
 the AEI protocol (`aei.py`), the Arimaa position representation (as bitboards
-in `board.py`), and a few utility functions for handling Arimaa timecontrols
+in `board.py`), local games between two engines with time controls
+(`game.py`), and a few utility functions for handling Arimaa timecontrols
 (`util.py`).
+
+Other documents:
+
+- `ENGINE_MANIFEST.md` - Draft format for an engine manifest, a JSON file
+  published with an engine release that tells a controller where to download
+  the engine, how to start it and what options it takes.
+- `CHANGELOG.md` - Changes in each release.
 
 ## Installation
 
@@ -65,5 +76,13 @@ Or with pip:
 
 ```bash
 pip install -e .
+```
+
+To run the tests and the linter as CI does:
+
+```bash
+uv run pyrimaa_tests
+uv run --extra dev ruff check .
+uv run --extra dev ruff format --check .
 ```
 
