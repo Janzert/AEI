@@ -269,6 +269,46 @@ class TableTimeTest(unittest.TestCase):
         self.assertEqual(gameroom.Table._stop_time(move, 1000, 60), 1030)
 
 
+class OpponentWaitTest(unittest.TestCase):
+    """Waiting for the opponent to sit before the game starts."""
+
+    def setUp(self):
+        self.table = gameroom.Table(None, {"gid": "1", "side": "b"})
+
+    def test_awaiting_only_before_start_and_while_absent(self):
+        waiting = {"turn": "w", "starttime": "", "wpresent": "0"}
+        self.assertTrue(self.table._awaiting_opponent(waiting, "w"))
+        for change in (
+            {"wpresent": "1795925497"},
+            {"starttime": "1795925526"},
+            {"turn": "b"},
+            {"result": "wt"},
+        ):
+            state = dict(waiting, **change)
+            self.assertFalse(self.table._awaiting_opponent(state, "w"), change)
+
+    @mock.patch("pyrimaa.gameroom.time.sleep")
+    def test_setup_ends_the_wait_while_opponent_looks_absent(self, sleep):
+        # Game 540436: gold set up while its presence flag read 0, and the
+        # bot didn't see the setup until the flag came back 2m15s later.
+        before = {"turn": "w", "starttime": "", "wpresent": "0"}
+        setup = {"turn": "b", "starttime": "1795925526", "wpresent": "0"}
+        self.table.updatestate = mock.Mock(side_effect=[before, setup])
+        state = self.table._wait_for_opponent(before, "w", gameroom.time.time())
+        self.assertIs(state, setup)
+        self.assertEqual(self.table.updatestate.call_count, 2)
+        self.assertEqual(sleep.call_count, 2)
+
+    @mock.patch("pyrimaa.gameroom.time.sleep")
+    def test_gives_up_after_five_minutes(self, _sleep):
+        before = {"turn": "w", "starttime": "", "wpresent": "0"}
+        self.table.updatestate = mock.Mock(return_value=before)
+        since = gameroom.time.time() - 5 * 60
+        state = self.table._wait_for_opponent(before, "w", since)
+        self.assertTrue(self.table._awaiting_opponent(state, "w"))
+        self.table.updatestate.assert_not_called()
+
+
 class RunFileTest(unittest.TestCase):
     def setUp(self):
         self.run_dir = tempfile.mkdtemp()

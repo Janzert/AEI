@@ -57,6 +57,13 @@ history.
 
 ### Fixed
 
+- gameroom: before the game started, a bot waiting for its opponent to
+  sit went by the opponent's presence flag alone, polling every 10 s
+  for up to 5 minutes. That flag follows the seat's open poll, so after
+  a hiccup on the opponent's side it could read 0 while they played:
+  a silver bot missed gold's setup for over two minutes, on its own
+  clock. The wait now ends as soon as the game starts or it's the bot's
+  turn.
 - Local games (`pyrimaa.game`) charge a setup's time past the move time
   to the reserve, which they gave away before; unused setup time still
   isn't added to it.

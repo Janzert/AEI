@@ -335,6 +335,28 @@ class Table:
             ret = False
         return ret
 
+    def _awaiting_opponent(self, state, opside):
+        """True while the game hasn't started and the opponent isn't seated.
+
+        A move, a result or the bot's own turn all mean the game is on,
+        whatever the opponent's presence flag says: it follows the seat's
+        open poll, so a hiccup on their side can clear it mid-move.
+        """
+        return (
+            state.get("starttime", "") == ""
+            and state.get("result", "") == ""
+            and state.get("turn") != self.side
+            and int(state.get(opside + "present", "0")) < 1
+        )
+
+    def _wait_for_opponent(self, state, opside, since):
+        """Poll every 10 s, for up to 5 minutes from `since`, until the
+        opponent sits or the game starts. Returns the latest state."""
+        while time.time() - since < 5 * 60 and self._awaiting_opponent(state, opside):
+            time.sleep(10)
+            state = self.updatestate()
+        return state
+
     def playgame(self, engine, greeting, onemove=False):
         self.engine = engine
         if self.side == "w":
@@ -420,20 +442,13 @@ class Table:
                     engine.setoption("opponent_rating", state[opside + "rating"])
                     engine.setoption("rated", state.get("rated", 1))
                     oplogged = True
-                oppresent = opside + "present"
                 if (
-                    state.get("starttime", "") == ""
-                    and state.get(opplayer, "") != ""
-                    and int(state.get(oppresent, "0")) < 1
+                    state.get(opplayer, "") != ""
                     and state.get("timecontrol", "") != ""
+                    and self._awaiting_opponent(state, opside)
                 ):
-                    while (
-                        time.time() - turnchange < 5 * 60
-                        and int(state.get(oppresent, "0")) < 1
-                    ):
-                        time.sleep(10)
-                        state = self.updatestate()
-                    if int(state.get(oppresent, "0")) < 1:
+                    state = self._wait_for_opponent(state, opside, turnchange)
+                    if self._awaiting_opponent(state, opside):
                         log.info("%s left before game started", state[opplayer])
                         return
             if not oplogged and state.get(opplayer, "") != "":
