@@ -8,6 +8,8 @@ history.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
 ### Added
 
 - Protocol: a new standard option, `tcsetup`, the least move time the
@@ -24,7 +26,10 @@ history.
   with the turns to the end. The spec also now says controllers ignore
   info types they don't recognize. Both are additions; the protocol
   version stays 1.
-
+- `ENGINE_MANIFEST.md`, a draft format for an engine manifest: a JSON
+  file published with an engine release that tells a controller where to
+  download the engine for each platform, how to start it and what
+  options it takes.
 - GitHub Actions workflows: CI runs the tests on Python 3.8 to 3.14 (plus
   Windows and macOS), ruff, and package checks on every push and pull
   request; publishing a GitHub release builds the package, attaches it to
@@ -54,6 +59,12 @@ history.
 - Local games (`game.py`, as `roundrobin` plays them) no longer cut a
   reserve that starts over its limit (`30s/5m/100/3m`) down to it;
   additions just stop until it's under, as on arimaa.com.
+- Development: the `dev` extra installs pre-commit only on Python 3.11
+  and newer, since every filelock release that fixes its advisories
+  needs 3.11, and `uv.lock` now pins filelock 4.2.4 and virtualenv
+  21.14.13. Neither is a dependency of AEI itself.
+- The README lists `invite_controller`, `game.py` and the other
+  documents, and shows how to run the tests and ruff as CI does.
 
 ### Fixed
 
@@ -236,7 +247,8 @@ Few protocol changes, but a much more robust implementation.
 
 First tagged release.
 
-[Unreleased]: https://github.com/Janzert/AEI/compare/1.4.1...HEAD
+[Unreleased]: https://github.com/Janzert/AEI/compare/1.5.0...HEAD
+[1.5.0]: https://github.com/Janzert/AEI/compare/1.4.1...1.5.0
 [1.4.1]: https://github.com/Janzert/AEI/compare/1.4...1.4.1
 [1.4]: https://github.com/Janzert/AEI/compare/1.3...1.4
 [1.3]: https://github.com/Janzert/AEI/compare/1.2...1.3
