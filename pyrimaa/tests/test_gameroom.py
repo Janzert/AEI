@@ -100,6 +100,26 @@ class ParseArgsTest(unittest.TestCase):
         self.assertEqual(opts["side"], "")
         self.assertTrue(opts["onemove"])
 
+    def test_engine_options(self):
+        opts = gameroom.parseargs(
+            [
+                "gameroom",
+                "-o",
+                "pace_move=15",
+                "--option",
+                " pace_reserve = 2m ",
+                "play",
+                "1234",
+            ]
+        )
+        self.assertEqual(
+            opts["engine_options"], [("pace_move", "15"), ("pace_reserve", "2m")]
+        )
+        self.assertEqual(opts["against"], "1234")
+        self.assertEqual(gameroom.parseargs(["gameroom"])["engine_options"], [])
+        self.assertRaises(ValueError, gameroom.parseargs, ["gameroom", "-o", "pace"])
+        self.assertRaises(ValueError, gameroom.parseargs, ["gameroom", "-o", "=1"])
+
     def test_bad_args(self):
         with mock.patch("sys.stdout"):
             self.assertRaises(ValueError, gameroom.parseargs, ["gameroom", "play"])

@@ -647,7 +647,8 @@ class GameRoom:
 
 def parseargs(args):
     parser = optparse.OptionParser(
-        usage="usage: %prog [-c CONFIG] [-b BOT] [play|move opponent|id] [side]",
+        usage="usage: %prog [-c CONFIG] [-b BOT] [-o NAME=VALUE]... "
+        "[play|move opponent|id] [side]",
         description="Interface to the Arimaa gameserver",
         epilog="".join(
             [
@@ -665,10 +666,25 @@ def parseargs(args):
         "-c", "--config", default="gameroom.cfg", help="Configuration file to use."
     )
     parser.add_option("-b", "--bot", help="bot section to use from configuration.")
+    parser.add_option(
+        "-o",
+        "--option",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="engine option to set for this run, after the bot section's "
+        "bot_ options (may be repeated).",
+    )
     options, args = parser.parse_args(args)
     ret = {}
     ret["config"] = options.config
     ret["bot"] = options.bot
+    ret["engine_options"] = []
+    for option in options.option:
+        name, sep, value = option.partition("=")
+        if not sep or not name.strip():
+            raise ValueError(f"Engine option must be NAME=VALUE: {option}")
+        ret["engine_options"].append((name.strip(), value.strip()))
     if len(args) < 2:
         ret.update({"against": "", "side": "b", "onemove": False})
         return ret
@@ -922,6 +938,9 @@ def run_game(options, config):
                     value = config.get(bot_section, option)
                     engine_ctl.setoption(option[4:], value)
                     log.info("Setting bot option %s = %s", option[4:], value)
+            for name, value in options.get("engine_options", []):
+                engine_ctl.setoption(name, value)
+                log.info("Setting option %s = %s from the command line", name, value)
             resps = engine_ctl.isready()
             for response in resps:
                 log_response(response, "while sending bot options")

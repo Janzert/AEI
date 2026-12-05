@@ -171,6 +171,15 @@ move at most then exit, if it is the opponent's move the interface will exit
 immediately. This is handy for postal games. As in the first usage, <side>
 optionally indicates which side to play.
 
+`-c` names another configuration file and `-b` another bot section in it.
+`-o NAME=VALUE` (which may be repeated) sets an engine option for this run
+only, after the section's `bot_` options, such as a setting the engine
+offers for one game:
+
+```bash
+gameroom -o visits=800 play bot_foo
+```
+
 ## postal_controller
 
 Monitors and directs a bot to play in all of its postal games.

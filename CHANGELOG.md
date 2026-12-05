@@ -8,6 +8,12 @@ history.
 
 ## [Unreleased]
 
+### Added
+
+- `gameroom -o NAME=VALUE` (may be repeated) sets an engine option for
+  one run, after the bot section's `bot_` options, so a script can start
+  a game with a setting of its own without a config section for each.
+
 ## [1.5.0] - 2026-11-29
 
 ### Added
