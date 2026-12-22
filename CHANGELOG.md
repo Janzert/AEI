@@ -14,6 +14,13 @@ history.
   one run, after the bot section's `bot_` options, so a script can start
   a game with a setting of its own without a config section for each.
 
+### Fixed
+
+- A blank line from the engine before its `readyok` no longer crashes
+  `EngineController.isready()` with an `IndexError`. It stopped the
+  gameroom from starting a game with an engine that answered an option it
+  didn't know, such as `tcsetup`, with a warning and a blank line.
+
 ## [1.5.0] - 2026-11-29
 
 ### Added

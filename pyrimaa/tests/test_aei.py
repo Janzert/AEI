@@ -248,6 +248,24 @@ class EngineControllerTest(unittest.TestCase):
         eng = MockEngine(aei_send_error)
         self.assertRaises(EngineException, EngineController, eng)
 
+    def test_isready_skips_blank_lines(self):
+        eng = MockEngine(
+            [
+                ("s", "aei"),
+                ("r", "protocol-version 1"),
+                ("r", "aeiok"),
+                ("s", "isready"),
+                ("r", "readyok"),
+                ("s", "isready"),
+                ("r", "log Warning: Unrecognized option received: tcsetup"),
+                ("r", ""),
+                ("r", "readyok"),
+            ]
+        )
+        ctl = EngineController(eng)
+        responses = ctl.isready()
+        self.assertEqual([r.type for r in responses], ["log"])
+
     def _check_engine(self, eng):
         self.assertEqual(eng.is_running(), True)
         eng.send("aei\n")

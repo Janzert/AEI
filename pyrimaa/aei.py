@@ -376,7 +376,9 @@ class EngineController:
             raise EngineException(f"Unexpected final response to isready ({rstrs[-1]})")
         responses = []
         for rstr in rstrs[:-1]:
-            responses.append(self._parse_resp(rstr))
+            # get_response takes a blank line as no response; skip it here too.
+            if rstr.strip():
+                responses.append(self._parse_resp(rstr))
         return responses
 
     def newgame(self):
