@@ -265,10 +265,15 @@ class Table:
             "tcturntime",
         ]
         for var in tc_vars:
-            if var in state and self.sent_tc.get(var, None) != state[var]:
-                log.info("Sending %s of %s to engine.", var, state[var])
-                self.engine.setoption(var, state[var])
-                self.sent_tc[var] = state[var]
+            if var not in state:
+                continue
+            # A time control given without a percent has an empty tcpercent,
+            # which the server plays as 0.
+            value = state[var] or "0"
+            if self.sent_tc.get(var, None) != value:
+                log.info("Sending %s of %s to engine.", var, value)
+                self.engine.setoption(var, value)
+                self.sent_tc[var] = value
         if self.sent_tc.get("tcsetup") != SETUP_MINIMUM:
             log.info("Sending tcsetup of %s to engine.", SETUP_MINIMUM)
             self.engine.setoption("tcsetup", SETUP_MINIMUM)

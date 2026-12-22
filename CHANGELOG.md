@@ -20,6 +20,9 @@ history.
   `EngineController.isready()` with an `IndexError`. It stopped the
   gameroom from starting a game with an engine that answered an option it
   didn't know, such as `tcsetup`, with a warning and a blank line.
+- `gameroom` sends engines a `tcpercent` of 0 for a time control given
+  without a percent, as the server plays it, instead of an empty value,
+  which could crash the engine.
 - `gameroom`'s emergency stop before the time runs out now keeps to the
   time control's turn time limit. It looked for the limit under a name
   the server doesn't use. Engines were sent the limit all along.

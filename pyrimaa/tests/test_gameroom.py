@@ -269,6 +269,15 @@ class TableTimeTest(unittest.TestCase):
         self.assertIn(mock.call("tcmove", "15"), calls)
         self.assertEqual(len(calls), 4)
 
+    def test_empty_percent_sent_as_zero(self):
+        self.table._update_timecontrol({"tcmove": "3", "tcpercent": ""})
+        self.assertIn(
+            mock.call("tcpercent", "0"), self.table.engine.setoption.call_args_list
+        )
+        self.table.engine.setoption.reset_mock()
+        self.table._update_timecontrol({"tcmove": "3", "tcpercent": ""})
+        self.table.engine.setoption.assert_not_called()
+
     def test_setup_gets_a_minute(self):
         for ply in ("0", "1"):
             state = {"tcmove": "15", "plycount": ply}
