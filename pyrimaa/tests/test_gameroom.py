@@ -281,12 +281,14 @@ class TableTimeTest(unittest.TestCase):
         self.assertEqual(gameroom.Table._turn_move_time(slow), 120)
 
     def test_turntime_does_not_cut_the_setup_minute(self):
-        setup = {"tcmove": "15", "plycount": "0", "turntime": "30"}
+        setup = {"tcmove": "15", "plycount": "0", "tcturntime": "30"}
         self.assertEqual(gameroom.Table._stop_time(setup, 1000, 60), 1060)
-        setup["turntime"] = "90"
+        setup["tcturntime"] = "90"
         self.assertEqual(gameroom.Table._stop_time(setup, 1000, 60), 1090)
-        move = {"tcmove": "15", "plycount": "4", "turntime": "30"}
+        move = {"tcmove": "15", "plycount": "4", "tcturntime": "30"}
         self.assertEqual(gameroom.Table._stop_time(move, 1000, 60), 1030)
+        move["tcturntime"] = "0"  # no limit
+        self.assertEqual(gameroom.Table._stop_time(move, 1000, 60), 1075)
 
     def test_opponent_wait(self):
         for tcmove, used, wait in (

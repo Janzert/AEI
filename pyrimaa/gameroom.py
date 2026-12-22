@@ -255,8 +255,9 @@ class Table:
         minimum short."""
         movetime = cls._turn_move_time(state)
         stoptime = starttime + movetime + reserve
-        if "turntime" in state:
-            turntime = max(int(state["turntime"]), movetime)
+        turntime = int(state.get("tcturntime", 0))
+        if turntime > 0:  # 0 is no limit
+            turntime = max(turntime, movetime)
             if starttime + turntime < stoptime:
                 stoptime = int(starttime + turntime)
         return stoptime
