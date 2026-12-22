@@ -44,6 +44,12 @@ _GR_CGI = "bot1gr.cgi"
 # sent to engines as tcsetup.
 SETUP_MINIMUM = 60
 
+# Least time, in seconds, to ask the server to hold a request while waiting
+# for the opponent's move. The server answers as soon as there's a move, and
+# post() never times out in less than this plus 2 seconds, so it costs nothing
+# at short time controls.
+MINIMUM_WAIT = 3
+
 log = logging.getLogger("gameroom")
 netlog = logging.getLogger("gameroom.net")
 positionlog = logging.getLogger("gameroom.position")
@@ -255,6 +261,22 @@ class Table:
                 stoptime = int(starttime + turntime)
         return stoptime
 
+    @staticmethod
+    def _opponent_wait(state, opside):
+        """How long to ask the server to hold a request for the opponent's
+        move.
+
+        Until the end of the opponent's regular turn time, but to safeguard
+        against broken tcp connections never more than the move time minus 5
+        seconds. To keep from flooding the server with new requests never
+        less than a quarter of the move time, and never less than
+        MINIMUM_WAIT, whatever the time control.
+        """
+        movetime = int(state["tcmove"])
+        moveused = int(state.get(opside + "used", 0))
+        waittime = max(movetime / 4, movetime - moveused)
+        return max(MINIMUM_WAIT, min(movetime - 5, waittime))
+
     def reserveseat(self):
         gameroom = self.gameroom
         values = {
@@ -418,20 +440,7 @@ class Table:
                         self._check_engine(0)
                 except socket.timeout:
                     pass
-                # To safeguard against broken tcp connections never wait more
-                # than the move time minus 5 seconds. To keep from flooding the
-                # server with new requests never wait less than a quarter of
-                # the move time. Otherwise wait till the end of the opponents
-                # regular turn time.
-                tused_key = f"{'wb'[('wb'.index(self.side) + 1) % 2]}used"
-                if tused_key in state:
-                    moveused = int(state[tused_key])
-                else:
-                    moveused = 0
-                movetime = int(state["tcmove"])
-                waittime = max(movetime / 4, movetime - moveused)
-                waittime = min(movetime - 5, waittime)
-                state = self.updatestate(waittime)
+                state = self.updatestate(self._opponent_wait(state, opside))
                 if not oplogged and state.get(opplayer, "") != "":
                     opname = state[opplayer]
                     if opname.startswith("*"):

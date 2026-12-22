@@ -20,6 +20,10 @@ history.
   `EngineController.isready()` with an `IndexError`. It stopped the
   gameroom from starting a game with an engine that answered an option it
   didn't know, such as `tcsetup`, with a warning and a blank line.
+- `gameroom` asks the server to hold a request for the opponent's move
+  for at least 3 seconds. With 5 seconds a move or less it asked for zero
+  or a negative time, which the server answered at once, so it sent
+  several requests a second for the whole of the opponent's turn.
 
 ## [1.5.0] - 2026-11-29
 

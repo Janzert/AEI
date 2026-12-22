@@ -288,6 +288,33 @@ class TableTimeTest(unittest.TestCase):
         move = {"tcmove": "15", "plycount": "4", "turntime": "30"}
         self.assertEqual(gameroom.Table._stop_time(move, 1000, 60), 1030)
 
+    def test_opponent_wait(self):
+        for tcmove, used, wait in (
+            # Never below the minimum: these came to -2, -1, 0 and 1.
+            ("3", "0", 3),
+            ("4", "2", 3),
+            ("5", "0", 3),
+            ("6", "9", 3),
+            # Longer moves wait out the turn, 5 seconds short of all of it.
+            ("60", "0", 55),
+            ("60", "20", 40),
+            # Past the move time, a quarter of it.
+            ("60", "90", 15),
+        ):
+            state = {"tcmove": tcmove, "bused": used, "wused": "1"}
+            self.assertEqual(
+                gameroom.Table._opponent_wait(state, "b"), wait, (tcmove, used)
+            )
+        self.assertEqual(gameroom.Table._opponent_wait({"tcmove": "60"}, "w"), 55)
+
+    def test_short_time_control_holds_the_request(self):
+        table = gameroom.Table(None, {"gid": "1", "side": "w"})
+        table.url = "http://example.com/bot1gs.cgi"
+        with mock.patch("pyrimaa.gameroom.post", return_value={}) as post:
+            table.updatestate(table._opponent_wait({"tcmove": "3"}, "b"))
+        values = post.call_args[0][1]
+        self.assertEqual((values["wait"], values["maxwait"]), (1, 3))
+
 
 class OpponentWaitTest(unittest.TestCase):
     """Waiting for the opponent to sit before the game starts."""
