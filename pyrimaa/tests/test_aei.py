@@ -2,11 +2,13 @@ import errno
 import os.path
 import socket
 import sys
+import time
 import unittest
 from unittest import mock
 
-from pyrimaa import aei, board
+from pyrimaa import aei, board, gameroom
 from pyrimaa.aei import EngineController, EngineException, EngineResponse
+from pyrimaa.gameroom import process_alive
 
 
 class MockEngine:
@@ -287,6 +289,74 @@ class EngineControllerTest(unittest.TestCase):
         self._check_engine(eng)
         eng = aei.get_engine("stdio", "simple_engine", "aei")
         self._check_engine(eng)
+
+    def _start_hanging_engine(self):
+        """An engine that answers aei and then hangs: it ignores quit, the
+        end of its input and SIGTERM. The shell has more to run after it, so
+        no shell replaces itself with the engine. Returns it and its pid."""
+        script = os.path.join(os.path.dirname(__file__), "hanging_engine.py")
+        eng = aei.get_engine("stdio", f"{sys.executable} {script} && echo done")
+        eng.send("aei\n")
+        lines = eng.waitfor("aeiok", timeout=15)
+        pid = int(next(line for line in lines if line.startswith("id pid")).split()[2])
+        self.addCleanup(self._kill, pid)
+        self.assertNotEqual(pid, eng.proc.pid)
+        self.assertTrue(process_alive(pid))
+        return eng, pid
+
+    def _kill(self, pid):
+        if process_alive(pid):
+            os.kill(pid, 9)
+
+    def assertGone(self, pid):
+        end = time.time() + 5
+        while process_alive(pid) and time.time() < end:
+            time.sleep(0.05)
+        self.assertFalse(process_alive(pid))
+
+    @mock.patch("pyrimaa.aei.STOP_TIME", 0.5)
+    def test_cleanup_stops_hanging_engine_behind_the_shell(self):
+        eng, pid = self._start_hanging_engine()
+        start = time.time()
+        eng.cleanup()
+        self.assertLess(time.time() - start, 10)
+        self.assertGone(pid)
+        self.assertFalse(eng.is_running())
+        self.assertFalse(eng.proc_com.is_alive())
+
+    @mock.patch("pyrimaa.aei.STOP_TIME", 0.5)
+    def test_gameroom_shutdown_stops_hanging_engine(self):
+        eng, pid = self._start_hanging_engine()
+        controller = mock.Mock(engine=eng, cleanup=eng.cleanup)
+        with mock.patch("pyrimaa.gameroom.time"):  # no 30 second wait
+            with self.assertLogs("gameroom", "WARNING"):
+                gameroom.shutdown_engine(controller)
+        self.assertGone(pid)
+
+    def test_cleanup_leaves_other_processes_alone(self):
+        other, other_pid = self._start_hanging_engine()
+        eng, pid = self._start_hanging_engine()
+        with mock.patch("pyrimaa.aei.STOP_TIME", 0.5):
+            eng.cleanup()
+            self.assertGone(pid)
+            self.assertTrue(process_alive(other_pid))
+            self.assertTrue(other.is_running())
+            other.cleanup()
+        self.assertGone(other_pid)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows process ids")
+    def test_windows_older_process_is_not_a_child(self):
+        # A reused process id: the older process looks like the newer's child.
+        older, older_pid = self._start_hanging_engine()
+        newer, newer_pid = self._start_hanging_engine()
+        children = aei._get_child_pids()
+        children[newer.proc.pid].append(older.proc.pid)
+        aei._kill_proc_tree(newer.proc.pid, children)
+        self.assertGone(newer_pid)
+        self.assertTrue(process_alive(older_pid))
+        newer.cleanup()
+        older.cleanup()
+        self.assertGone(older_pid)
 
     def test_socketengine(self):
         path = os.path.dirname(__file__)

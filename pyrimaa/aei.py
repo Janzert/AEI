@@ -1,6 +1,9 @@
 import errno
 import logging
+import os
+import signal
 import socket
+import subprocess
 import sys
 import time
 from queue import Empty, Queue
@@ -48,11 +51,30 @@ def _get_child_pids():
     return childIDs
 
 
+def _created(pid):
+    """When the Windows process `pid` started, or None if that can't be read."""
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    times = [ctypes.c_ulonglong() for _ in range(4)]
+    found = kernel32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times])
+    kernel32.CloseHandle(handle)
+    return times[0].value if found else None
+
+
 def _kill_proc_tree(pid, cid_map=None):
     if cid_map is None:
         cid_map = _get_child_pids()
     if len(cid_map[pid]) > 0:
+        created = _created(pid)
         for cid in cid_map[pid]:
+            # Windows reuses process ids, so an older process whose parent is
+            # gone can look like a child of this one. Leave it alone.
+            child_created = _created(cid)
+            if created and child_created and child_created < created:
+                continue
             _kill_proc_tree(cid, cid_map)
     PROCESS_TERMINATE = 0x1
     handle = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
@@ -66,6 +88,65 @@ def _kill_proc_tree(pid, cid_map=None):
 START_TIME = 5.0
 INIT_TIME = 15.0
 STOP_TIME = 5.0
+
+
+def _posix_proc_tree(pid):
+    """`pid` and the processes under it, parents first."""
+    children = {}
+    try:
+        listing = subprocess.run(
+            ["ps", "-A", "-o", "pid=,ppid="], stdout=PIPE, timeout=STOP_TIME, check=True
+        ).stdout
+        for line in listing.splitlines():
+            child, parent = map(int, line.split())
+            children.setdefault(parent, []).append(child)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        children = {}
+    tree = [pid]
+    for parent in tree:
+        tree.extend(children.get(parent, []))
+    return tree
+
+
+def _signal(pid, sig):
+    """Send a signal; returns False if the process is gone."""
+    try:
+        os.kill(pid, sig)
+    except OSError:
+        return False
+    return True
+
+
+def _stop_proc(proc):
+    """Stop a process started through a shell, and all it started.
+
+    Stopping only `proc` would stop the shell and leave the engine running.
+    The engine isn't given its own process group for this, since then a
+    signal to the caller's group would no longer reach it.
+    """
+    if proc.poll() is not None:
+        return
+    if sys.platform == "win32":
+        try:
+            _kill_proc_tree(proc.pid)
+        except OSError:
+            proc.kill()
+    else:
+        left = _posix_proc_tree(proc.pid)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            for pid in left:
+                _signal(pid, sig)
+            stop_time = time.time() + STOP_TIME
+            while left and time.time() < stop_time:
+                proc.poll()  # so the shell doesn't stay as a zombie
+                left = [pid for pid in left if _signal(pid, 0)]
+                time.sleep(0.02)
+            if not left:
+                break
+    try:
+        proc.wait(STOP_TIME)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 class EngineException(Exception):
@@ -147,17 +228,14 @@ class StdioEngine:
     def cleanup(self):
         self.active = False
         self.proc_com.stop.set()
-        if self.proc.poll() is None:
-            if sys.platform == "win32":
-                _kill_proc_tree(self.proc.pid)
-            else:
-                self.proc.terminate()
-                stop_time = time.time() + STOP_TIME
-                while time.time() < stop_time and self.proc.poll() is None:
-                    pass
-                if self.proc.poll() is None:
-                    self.proc.kill()
-        for stream in [self.proc.stdin, self.proc.stdout]:
+        _stop_proc(self.proc)
+        # Closing stdout waits for a read that's under way, so leave it to the
+        # reader if something still has the other end open.
+        self.proc_com.join(1)
+        streams = [self.proc.stdin]
+        if not self.proc_com.is_alive():
+            streams.append(self.proc.stdout)
+        for stream in streams:
             try:
                 stream.close()
             except Exception:
@@ -278,16 +356,8 @@ class SocketEngine:
     def cleanup(self):
         self.active = False
         self.sock.close()
-        if self.proc and self.proc.poll() is None:
-            if sys.platform == "win32":
-                _kill_proc_tree(self.proc.pid)
-            else:
-                self.proc.terminate()
-                stop_time = time.time() + STOP_TIME
-                while time.time() < stop_time and self.proc.poll() is None:
-                    pass
-                if self.proc.poll() is None:
-                    self.proc.kill()
+        if self.proc:
+            _stop_proc(self.proc)
 
 
 def get_engine(channel, cmd, logname=None):

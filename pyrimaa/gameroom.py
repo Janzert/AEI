@@ -24,7 +24,6 @@ import optparse
 import os
 import os.path
 import re
-import signal
 import socket
 import sys
 import time
@@ -857,17 +856,6 @@ def shutdown_engine(engine_ctl):
         time.sleep(1)
     else:
         log.warning("Engine did not exit in 30 seconds, killing process")
-        try:
-            if sys.platform == "win32":
-                import ctypes
-
-                handle = int(engine_ctl.engine.proc._handle)
-                ctypes.windll.kernel32.TerminateProcess(handle, 0)
-            else:
-                os.kill(engine_ctl.engine.proc.pid, signal.SIGTERM)
-        except OSError:
-            # don't worry about errors when trying to kill the engine
-            pass
     engine_ctl.cleanup()
     time.sleep(1)
 

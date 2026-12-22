@@ -20,6 +20,13 @@ history.
   `EngineController.isready()` with an `IndexError`. It stopped the
   gameroom from starting a game with an engine that answered an option it
   didn't know, such as `tcsetup`, with a warning and a blank line.
+- An engine that hangs is now stopped, along with the shell it was
+  started through. On Linux and macOS only the shell could be stopped, and
+  on Windows `gameroom` could miss the engine too. The engine then kept
+  running and `gameroom` could wait on it forever, which kept one of
+  `invite_controller`'s games taken.
+- On Windows, stopping an engine can no longer stop an unrelated older
+  process whose parent had the same process id.
 - `gameroom` sends engines a `tcpercent` of 0 for a time control given
   without a percent, as the server plays it, instead of an empty value,
   which could crash the engine.
