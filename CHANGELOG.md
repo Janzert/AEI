@@ -23,10 +23,12 @@ history.
 - `gameroom`'s emergency stop before the time runs out now keeps to the
   time control's turn time limit. It looked for the limit under a name
   the server doesn't use. Engines were sent the limit all along.
-- `gameroom` asks the server to hold a request for the opponent's move
-  for at least 3 seconds. With 5 seconds a move or less it asked for zero
-  or a negative time, which the server answered at once, so it sent
-  several requests a second for the whole of the opponent's turn.
+- `gameroom` no longer floods the server at 5 seconds a move or less. It
+  asked it to hold each request for the opponent's move for zero or a
+  negative time, which was answered at once, so it sent several requests
+  a second for the whole of the opponent's turn. Now it holds a request
+  until 5 seconds before the opponent's move time is up, asks every half
+  second for the next 10 seconds, then goes back to held requests.
 
 ## [1.5.0] - 2026-11-29
 

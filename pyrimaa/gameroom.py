@@ -44,11 +44,15 @@ _GR_CGI = "bot1gr.cgi"
 # sent to engines as tcsetup.
 SETUP_MINIMUM = 60
 
-# Least time, in seconds, to ask the server to hold a request while waiting
-# for the opponent's move. The server answers as soon as there's a move, and
-# post() never times out in less than this plus 2 seconds, so it costs nothing
-# at short time controls.
-MINIMUM_WAIT = 3
+# Waiting for the opponent's move (see OpponentPolling), in seconds.
+#
+# A request the server is asked to hold isn't always answered when the
+# opponent moves: the answer can come up to about 2 seconds later, on the
+# bot's clock.
+HOLD_MARGIN = 5  # stop holding this long before the opponent's move time is up
+QUICK_TIME = 10  # then ask at short intervals for this long
+QUICK_INTERVAL = 0.5  # from the start of one request to the start of the next
+MINIMUM_HOLD = 3  # after that, the least time to ask for
 
 log = logging.getLogger("gameroom")
 netlog = logging.getLogger("gameroom.net")
@@ -182,6 +186,37 @@ def log_response(response, unexpected=None):
             log.warning(f"Unexpected response {unexpected} ({response.type}).")
 
 
+class OpponentPolling:
+    """When to ask the server for the opponent's move during one turn.
+
+    First a held request, until HOLD_MARGIN seconds before the opponent's
+    move time is up. Then a request every QUICK_INTERVAL, to see the move
+    soon after it's made; at fast time controls that's from the start of the
+    turn. If the opponent is still thinking after QUICK_TIME of that, held
+    requests again, so a long think on reserve doesn't flood the server.
+    Those are a quarter of the move time, to notice a broken tcp connection.
+    """
+
+    def __init__(self, movetime, moveused, now):
+        self.movetime = movetime
+        self.hold_until = now + max(0, movetime - HOLD_MARGIN - moveused)
+        self.quick_until = self.hold_until + QUICK_TIME
+        self.next_request = now + QUICK_INTERVAL
+
+    def next(self, now):
+        """The next request, as (seconds to sleep before sending it, seconds
+        to ask the server to hold it)."""
+        delay = max(0, self.next_request - now)
+        now += delay
+        self.next_request = now + QUICK_INTERVAL
+        hold = int(self.hold_until - now)
+        if hold < 1:
+            hold = 0
+            if now >= self.quick_until:
+                hold = max(MINIMUM_HOLD, self.movetime // 4)
+        return delay, hold
+
+
 class Table:
     def __init__(self, gameroom, tableinfo):
         self.min_move_time = 5
@@ -255,28 +290,12 @@ class Table:
         minimum short."""
         movetime = cls._turn_move_time(state)
         stoptime = starttime + movetime + reserve
-        turntime = int(state.get("tcturntime", 0))
+        turntime = int(state.get("tcturntime") or 0)
         if turntime > 0:  # 0 is no limit
             turntime = max(turntime, movetime)
             if starttime + turntime < stoptime:
                 stoptime = int(starttime + turntime)
         return stoptime
-
-    @staticmethod
-    def _opponent_wait(state, opside):
-        """How long to ask the server to hold a request for the opponent's
-        move.
-
-        Until the end of the opponent's regular turn time, but to safeguard
-        against broken tcp connections never more than the move time minus 5
-        seconds. To keep from flooding the server with new requests never
-        less than a quarter of the move time, and never less than
-        MINIMUM_WAIT, whatever the time control.
-        """
-        movetime = int(state["tcmove"])
-        moveused = int(state.get(opside + "used", 0))
-        waittime = max(movetime / 4, movetime - moveused)
-        return max(MINIMUM_WAIT, min(movetime - 5, waittime))
 
     def reserveseat(self):
         gameroom = self.gameroom
@@ -432,6 +451,7 @@ class Table:
         oplogged = False
         while state.get("result", "") == "":
             turnchange = time.time()
+            polling = None
             while state.get("result", "") == "" and state.get("turn") != self.side:
                 if onemove:
                     return
@@ -441,7 +461,16 @@ class Table:
                         self._check_engine(0)
                 except socket.timeout:
                     pass
-                state = self.updatestate(self._opponent_wait(state, opside))
+                if polling is None:
+                    polling = OpponentPolling(
+                        self._turn_move_time(state),
+                        int(state.get(opside + "used", 0)),
+                        turnchange,
+                    )
+                delay, hold = polling.next(time.time())
+                if delay:
+                    time.sleep(delay)
+                state = self.updatestate(hold)
                 if not oplogged and state.get(opplayer, "") != "":
                     opname = state[opplayer]
                     if opname.startswith("*"):

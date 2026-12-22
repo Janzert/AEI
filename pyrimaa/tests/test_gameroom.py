@@ -290,32 +290,108 @@ class TableTimeTest(unittest.TestCase):
         move["tcturntime"] = "0"  # no limit
         self.assertEqual(gameroom.Table._stop_time(move, 1000, 60), 1075)
 
-    def test_opponent_wait(self):
-        for tcmove, used, wait in (
-            # Never below the minimum: these came to -2, -1, 0 and 1.
-            ("3", "0", 3),
-            ("4", "2", 3),
-            ("5", "0", 3),
-            ("6", "9", 3),
-            # Longer moves wait out the turn, 5 seconds short of all of it.
-            ("60", "0", 55),
-            ("60", "20", 40),
-            # Past the move time, a quarter of it.
-            ("60", "90", 15),
-        ):
-            state = {"tcmove": tcmove, "bused": used, "wused": "1"}
-            self.assertEqual(
-                gameroom.Table._opponent_wait(state, "b"), wait, (tcmove, used)
-            )
-        self.assertEqual(gameroom.Table._opponent_wait({"tcmove": "60"}, "w"), 55)
 
-    def test_short_time_control_holds_the_request(self):
-        table = gameroom.Table(None, {"gid": "1", "side": "w"})
-        table.url = "http://example.com/bot1gs.cgi"
-        with mock.patch("pyrimaa.gameroom.post", return_value={}) as post:
-            table.updatestate(table._opponent_wait({"tcmove": "3"}, "b"))
-        values = post.call_args[0][1]
-        self.assertEqual((values["wait"], values["maxwait"]), (1, 3))
+class OpponentPollingTest(unittest.TestCase):
+    """When the server is asked for the opponent's move."""
+
+    def requests(self, movetime, thinks, moveused=0, trip=0.2, held=None):
+        """The (send time, hold) of each request while the opponent thinks,
+        with a server that answers a held request after `held` seconds, or
+        the whole hold."""
+        now = 0
+        polling = gameroom.OpponentPolling(movetime, moveused, now)
+        sent = []
+        while now < thinks:
+            delay, hold = polling.next(now)
+            now += delay
+            sent.append((now, hold))
+            now += trip + (hold if held is None else min(hold, held))
+        return sent
+
+    def test_fast_moves_polled_at_intervals_from_the_start(self):
+        for movetime in (3, 4, 5):
+            sent = self.requests(movetime, 5)
+            self.assertTrue(all(hold == 0 for _, hold in sent), sent)
+            self.assertEqual([at for at, _ in sent], [i / 2 for i in range(1, 11)])
+
+    def test_slow_reply_is_not_followed_by_a_burst(self):
+        sent = self.requests(3, 6, trip=1.2)
+        gaps = [b[0] - a[0] for a, b in zip(sent, sent[1:])]
+        self.assertTrue(all(gap >= 1.2 - 1e-9 for gap in gaps), gaps)
+
+    def test_longer_moves_held_first(self):
+        sent = self.requests(15, 14)
+        self.assertEqual(sent[0], (0.5, 9))
+        self.assertTrue(all(hold == 0 for _, hold in sent[1:]), sent)
+        self.assertLess(len(sent), 12)
+
+    def test_early_answer_is_held_again(self):
+        sent = self.requests(60, 50, held=20)
+        self.assertEqual([hold for _, hold in sent], [54, 34, 14])
+
+    def test_time_already_used_shortens_the_hold(self):
+        self.assertEqual(self.requests(60, 1, moveused=20)[0][1], 34)
+        self.assertEqual(self.requests(60, 1, moveused=90)[0][1], 0)
+
+    def test_long_think_goes_back_to_holding(self):
+        for movetime, held in ((3, 3), (60, 15)):
+            sent = self.requests(movetime, 300)
+            quick = [at for at, hold in sent if hold == 0]
+            self.assertLessEqual(len(quick), 21)
+            late = [hold for at, hold in sent if at > quick[-1]]
+            self.assertGreater(len(late), 5)
+            self.assertEqual(set(late), {held})
+
+
+class PlayGameTest(unittest.TestCase):
+    """The play loop, with the server's states given in order."""
+
+    over = {"result": "wt", "finishedId": "5", "position": ""}
+
+    def play(self, side, states):
+        """Play through `states`; returns how long each request asked the
+        server to hold it."""
+        table = gameroom.Table(None, {"gid": "1", "side": side})
+        table.updatestate = mock.Mock(side_effect=states)
+        table.chat = table.startgame = mock.Mock()
+        engine = mock.Mock()
+        engine.isready.return_value = []
+        engine.engine.proc.poll.return_value = None
+        engine.get_response.side_effect = socket.timeout
+        clock = [1000.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with mock.patch("pyrimaa.gameroom.time") as time:
+            time.time.side_effect = lambda: clock[0]
+            time.sleep.side_effect = sleep
+            table.playgame(engine, "hi")
+        waits = [
+            call[0][0] if call[0] else 0 for call in table.updatestate.call_args_list
+        ]
+        return waits, clock[0] - 1000
+
+    def test_waits_for_an_opponent_without_a_time_control(self):
+        waits, _ = self.play("w", [{"turn": "w"}, self.over])
+        self.assertEqual(waits, [0, 300])
+
+    def test_opponents_turn_polled_by_time_control(self):
+        thinking = {
+            "turn": "w",
+            "plycount": "4",
+            "starttime": "1",
+            "wplayer": "* Someone",
+            "brating": "1500",
+            "wrating": "1500",
+            "tcmove": "3",
+        }
+        waits, slept = self.play("b", [thinking] * 5 + [self.over])
+        self.assertEqual(waits, [0] * 6)
+        self.assertEqual(slept, 2.5)
+        slow = dict(thinking, tcmove="60")
+        waits, _ = self.play("b", [slow, slow, self.over])
+        self.assertEqual(waits, [0, 54, 54])
 
 
 class OpponentWaitTest(unittest.TestCase):
