@@ -10,6 +10,9 @@ history.
 
 ### Added
 
+- The protocol lets an engine send its `id` again after an option changes
+  what it is in effect, such as the neural network it plays with, so
+  controllers can keep each one's results and analysis apart.
 - `gameroom -o NAME=VALUE` (may be repeated) sets an engine option for
   one run, after the bot section's `bot_` options, so a script can start
   a game with a setting of its own without a config section for each.

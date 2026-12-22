@@ -172,13 +172,23 @@ identifier.
 ### id <type> <value>
 
 Send engine identification during the opening phase of the session. Only
-one identifier of each type may be sent.
+one identifier of each type may be sent then.
 
 The list of identifier types are:
 
 - **name**
 - **author**
 - **version**
+
+An option can change what the engine is in effect, such as one that picks
+the neural network or evaluation file it plays with. When a setoption
+changes its identification this way, the engine should send the
+identifiers that changed again, after the setoption and before its next
+"readyok". The latest identifier of each type is the one in effect. A
+controller that keeps results or analysis by engine should send its options
+and wait for "readyok" before relying on the identification. A controller
+that only uses the identification from the opening phase can ignore later
+ones.
 
 ### aeiok
 
